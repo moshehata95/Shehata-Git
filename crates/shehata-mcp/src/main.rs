@@ -102,6 +102,128 @@ impl From<core_repositories::RepositorySummary> for McpRepository {
     }
 }
 
+/// What a coding agent may learn about a repository's commit identity: which
+/// account pushes and whether an author is set, never the author email itself.
+fn identity_projection(repository: &core_repositories::RepositorySummary) -> serde_json::Value {
+    serde_json::json!({
+        "repository": repository.display_name,
+        "assigned_account": repository.assigned_login,
+        "local_user_name": repository.commit_name,
+        "local_user_email_configured": repository
+            .commit_email
+            .as_deref()
+            .is_some_and(|email| !email.trim().is_empty()),
+        "push_policy": repository.push_policy,
+        "routing_configured": repository.routing_configured,
+    })
+}
+
+/// Checks whose `version` is a real version string. The others carry the
+/// binary's location in that field, which is a local path.
+const VERSIONED_CHECKS: [&str; 3] = ["git", "gh", "webview"];
+
+/// Placeholder for a location on this computer.
+const LOCAL_PATH: &str = "<local path>";
+
+/// The system check as an agent sees it: the same statuses and repair hints as
+/// the desktop app, without the filesystem locations that name the local user.
+#[derive(Debug, Serialize)]
+struct McpDoctorCheck {
+    id: String,
+    label: String,
+    status: shehata_core::CheckStatus,
+    detail: String,
+    repair_hint: Option<String>,
+    version: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    repairable_accounts: Vec<shehata_core::models::AccountScopeRepair>,
+}
+
+#[derive(Debug, Serialize)]
+struct McpDoctorReport {
+    os: String,
+    app_version: String,
+    healthy: bool,
+    checks: Vec<McpDoctorCheck>,
+}
+
+impl McpDoctorReport {
+    fn project(report: shehata_core::DoctorReport, home: Option<&str>) -> Self {
+        Self {
+            os: report.os,
+            app_version: report.app_version,
+            healthy: report.healthy,
+            checks: report
+                .checks
+                .into_iter()
+                .map(|check| {
+                    let keeps_version = VERSIONED_CHECKS.contains(&check.id.as_str());
+                    McpDoctorCheck {
+                        detail: scrub_local_paths(&check.detail, home),
+                        repair_hint: check
+                            .repair_hint
+                            .as_deref()
+                            .map(|hint| scrub_local_paths(hint, home)),
+                        version: if keeps_version { check.version } else { None },
+                        repairable_accounts: check.repairable_accounts,
+                        id: check.id,
+                        label: check.label,
+                        status: check.status,
+                    }
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Remove filesystem locations from a doctor message.
+///
+/// The messages name a location after " at " and end it at ", but", " but",
+/// or the end of the text. Any remaining mention of the home directory, which
+/// carries the Windows user name, is replaced as a backstop.
+fn scrub_local_paths(text: &str, home: Option<&str>) -> String {
+    const MARKER: &str = " at ";
+    let mut scrubbed = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(index) = rest.find(MARKER) {
+        let (before, after) = rest.split_at(index + MARKER.len());
+        scrubbed.push_str(before);
+        if looks_like_path(after) {
+            let end = [", but", " but"]
+                .iter()
+                .filter_map(|terminator| after.find(*terminator))
+                .min()
+                .unwrap_or(after.len());
+            scrubbed.push_str(LOCAL_PATH);
+            rest = &after[end..];
+        } else {
+            rest = after;
+        }
+    }
+    scrubbed.push_str(rest);
+
+    match home.map(str::trim).filter(|home| home.len() > 3) {
+        Some(home) => scrubbed.replace(home, "~"),
+        None => scrubbed,
+    }
+}
+
+fn looks_like_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    text.starts_with('/')
+        || text.starts_with("\\\\")
+        || (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'))
+}
+
+fn home_directory() -> Option<String> {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok()
+}
+
 // ---------------------------------------------------------------------- args
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
@@ -197,7 +319,8 @@ impl ShehataMcp {
                 .collect();
             format!("needs attention: {}", problems.join(", "))
         };
-        Ok(Json(Envelope::success(summary, report)?))
+        let projected = McpDoctorReport::project(report, home_directory().as_deref());
+        Ok(Json(Envelope::success(summary, projected)?))
     }
 
     /// List GitHub accounts authenticated in the GitHub CLI, with token
@@ -305,14 +428,7 @@ impl ShehataMcp {
                 repository_id,
             ))));
         };
-        let data = serde_json::json!({
-            "repository": repository.display_name,
-            "assigned_account": repository.assigned_login,
-            "local_user_name": repository.commit_name,
-            "local_user_email": repository.commit_email,
-            "push_policy": repository.push_policy,
-            "routing_configured": repository.routing_configured,
-        });
+        let data = identity_projection(&repository);
         let summary = match &repository.assigned_login {
             Some(account) => format!("pushes authenticate as {account}"),
             None => "no account assigned yet".to_string(),
@@ -545,6 +661,93 @@ mod tests {
             "master",
             "acme-dev",
             "allow_normal_push",
+        ] {
+            assert!(json.contains(expected), "missing {expected} in {json}");
+        }
+    }
+
+    #[test]
+    fn check_identity_says_whether_an_email_is_set_never_the_email() {
+        let json = identity_projection(&summary()).to_string();
+        assert!(!json.contains("dev@acme.example"), "{json}");
+        assert!(
+            json.contains("\"local_user_email_configured\":true"),
+            "{json}"
+        );
+        assert!(json.contains("acme-dev"), "{json}");
+    }
+
+    fn doctor_report_with_local_paths() -> shehata_core::DoctorReport {
+        use shehata_core::SystemCheck;
+        let home = r"C:\Users\alice";
+        shehata_core::DoctorReport {
+            os: "windows".into(),
+            app_version: "0.1.28".into(),
+            healthy: false,
+            checks: vec![
+                SystemCheck::ready(
+                    "git",
+                    "Git",
+                    r"Found at C:\Program Files\Git\cmd\git.exe",
+                    Some("git version 2.50.0".into()),
+                ),
+                SystemCheck::ready(
+                    "database",
+                    "Local database",
+                    format!(r"SQLite database at {home}\AppData\Roaming\Shehata Git\shehata.db"),
+                    None,
+                ),
+                SystemCheck::attention(
+                    "database",
+                    "Local database",
+                    format!(
+                        r"Database exists at {home}\AppData\x.db but could not be opened: locked {home}\AppData\x.db"
+                    ),
+                    "Close other Shehata Git windows and try again.",
+                    None,
+                ),
+                SystemCheck::ready(
+                    "credential-helper",
+                    "Credential helper",
+                    "The helper that routes credentials per repository is available.",
+                    Some(format!(
+                        r"{home}\AppData\Local\Shehata Git\git-credential-shehata.exe"
+                    )),
+                ),
+                SystemCheck::attention(
+                    "path",
+                    "User PATH",
+                    format!(
+                        r"git-credential-shehata is available beside the app at {home}\AppData\Local\Shehata Git, but terminal and AI-tool pushes cannot find it from your user PATH."
+                    ),
+                    "Reinstall Shehata Git.",
+                    None,
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn mcp_doctor_excludes_local_paths_and_the_user_name() {
+        let projected =
+            McpDoctorReport::project(doctor_report_with_local_paths(), Some(r"C:\Users\alice"));
+        let json = serde_json::to_string(&projected).unwrap();
+        assert!(!json.contains("alice"), "{json}");
+        assert!(!json.contains(r":\\"), "{json}");
+        assert!(!json.contains("Program Files"), "{json}");
+    }
+
+    #[test]
+    fn mcp_doctor_keeps_what_an_agent_needs_to_repair() {
+        let projected =
+            McpDoctorReport::project(doctor_report_with_local_paths(), Some(r"C:\Users\alice"));
+        let json = serde_json::to_string(&projected).unwrap();
+        for expected in [
+            "git version 2.50.0",
+            "Found at <local path>",
+            "could not be opened",
+            "Close other Shehata Git windows",
+            "cannot find it from your user PATH",
         ] {
             assert!(json.contains(expected), "missing {expected} in {json}");
         }
