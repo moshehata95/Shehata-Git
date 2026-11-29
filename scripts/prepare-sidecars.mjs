@@ -41,6 +41,20 @@ const hostLine = output("rustc", ["-vV"])
 if (!hostLine) throw new Error("rustc did not report a host target triple");
 
 const target = explicitTarget || hostLine.slice("host: ".length).trim();
+
+const configuredTargetDir = process.env.CARGO_TARGET_DIR;
+const targetRoot = configuredTargetDir
+  ? isAbsolute(configuredTargetDir)
+    ? configuredTargetDir
+    : resolve(repoRoot, configuredTargetDir)
+  : join(repoRoot, "target");
+// The sidecars share their names with the workspace's own CLI binaries, and
+// the desktop build script copies them into its profile directory. Built in
+// the same target directory, that copy has to replace a file cargo just
+// produced, which macOS 26 refuses ("Operation not permitted"). A separate
+// target directory means the copy never meets an existing binary.
+const sidecarTargetDir = join(targetRoot, "sidecars");
+
 const cargoArgs = [
   "build",
   "--release",
@@ -50,19 +64,15 @@ const cargoArgs = [
   "shehata-credential-helper",
   "-p",
   "shehata-mcp",
+  "--target-dir",
+  sidecarTargetDir,
 ];
 if (explicitTarget) cargoArgs.push("--target", target);
 run("cargo", cargoArgs);
 
-const configuredTargetDir = process.env.CARGO_TARGET_DIR;
-const targetRoot = configuredTargetDir
-  ? isAbsolute(configuredTargetDir)
-    ? configuredTargetDir
-    : resolve(repoRoot, configuredTargetDir)
-  : join(repoRoot, "target");
 const releaseDir = explicitTarget
-  ? join(targetRoot, target, "release")
-  : join(targetRoot, "release");
+  ? join(sidecarTargetDir, target, "release")
+  : join(sidecarTargetDir, "release");
 const destinationDir = join(repoRoot, "apps", "desktop", "src-tauri", "binaries");
 mkdirSync(destinationDir, { recursive: true });
 
