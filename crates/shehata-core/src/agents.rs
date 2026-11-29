@@ -161,7 +161,6 @@ fn replace_recoverably(target: &Path, bytes: &[u8]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use shehata_storage::RepositoryRecord;
 
     use super::*;
@@ -191,7 +190,7 @@ mod tests {
         .unwrap();
         let db_path = temp.path().join("db.sqlite");
         let db = Database::open_at(&db_path).unwrap();
-        let now = Utc::now().to_rfc3339();
+        let now = shehata_storage::now_rfc3339();
         queries::insert_repository(
             &db,
             &RepositoryRecord {

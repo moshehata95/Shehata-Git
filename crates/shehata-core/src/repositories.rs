@@ -3,7 +3,6 @@
 //! Async Git discovery is deliberately separated from synchronous SQLite
 //! persistence so a rusqlite connection is never held across an await point.
 
-use chrono::Utc;
 use serde::Serialize;
 use shehata_git::{
     parse_remote_url, DiscoveredRepository, GitRunner, RemoteProtocol, RepositoryRemote,
@@ -79,7 +78,7 @@ pub fn save_discovered_repository(
     let canonical_path = discovered.canonical_path.to_string_lossy().into_owned();
     let existing = queries::find_repository_by_path(db, &canonical_path)?;
     let primary_remote = primary_remote(discovered);
-    let now = Utc::now().to_rfc3339();
+    let now = shehata_storage::now_rfc3339();
 
     let record = RepositoryRecord {
         id: existing

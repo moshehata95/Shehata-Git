@@ -6,7 +6,7 @@ use crate::db::{Database, StorageError};
 use crate::records::{AccountRecord, AuditEventRecord, ConfigBackupRecord, RepositoryRecord};
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::time::now_rfc3339()
 }
 
 // ---------------------------------------------------------------- accounts

@@ -3,7 +3,6 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use chrono::Utc;
 use shehata_storage::{queries, Database, RepositoryRecord};
 use uuid::Uuid;
 
@@ -50,7 +49,7 @@ fn git_fill_routes_to_the_assigned_account() {
     let db_path = temp.path().join("shehata.db");
     let db = Database::open_at(&db_path).unwrap();
     let account_id = queries::upsert_account(&db, "github.com", "alice", "valid").unwrap();
-    let now = Utc::now().to_rfc3339();
+    let now = shehata_storage::now_rfc3339();
     queries::insert_repository(
         &db,
         &RepositoryRecord {

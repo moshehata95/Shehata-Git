@@ -9,8 +9,10 @@
 pub mod db;
 pub mod queries;
 pub mod records;
+pub mod time;
 
 pub use db::{Database, StorageError};
 pub use records::{
     AccountRecord, AuditEventRecord, ConfigBackupRecord, NewAuditEvent, RepositoryRecord,
 };
+pub use time::now_rfc3339;
