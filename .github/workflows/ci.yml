@@ -110,15 +110,15 @@ jobs:
       - name: Frontend production build
         run: pnpm --filter @shehata/desktop build
 
-      # The desktop build script copies the sidecars into the profile directory
-      # under the same names as the workspace's own CLI binaries. Building
-      # those binaries first keeps cargo from writing them while the build
-      # script replaces them, which macOS refused with "Operation not
-      # permitted".
+      # The desktop build script copies the sidecars into its profile directory
+      # under the same names as the workspace's own CLI binaries. macOS 26
+      # refuses to replace a binary cargo has just built there ("Operation
+      # not permitted"), so the desktop crate is tested in its own target
+      # directory, where no such binary exists.
       - name: Rust tests
         run: |
-          cargo build --workspace --exclude shehata-desktop
-          cargo test --workspace
+          cargo test --workspace --exclude shehata-desktop
+          cargo test -p shehata-desktop --target-dir target/desktop
 
       # Unsigned for now: distribution signing needs an Apple Developer
       # certificate. Users open the app once via right-click > Open.
