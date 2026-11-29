@@ -1,6 +1,5 @@
 //! Credential-free diagnostic report suitable for copying into a support issue.
 
-use chrono::Utc;
 use serde::Serialize;
 
 use crate::integrations::{detect_ai_clients, AiClientInfo};
@@ -52,7 +51,7 @@ pub async fn safe_diagnostic_report() -> Result<SafeDiagnosticReport> {
         .await
         .unwrap_or_default();
     Ok(SafeDiagnosticReport {
-        generated_at: Utc::now().to_rfc3339(),
+        generated_at: shehata_storage::now_rfc3339(),
         app_version: doctor.app_version,
         os: doctor.os,
         healthy: doctor.healthy,

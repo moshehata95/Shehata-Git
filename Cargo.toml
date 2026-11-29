@@ -36,7 +36,6 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Data
 uuid = { version = "1", features = ["v4", "serde"] }
-chrono = { version = "0.4", features = ["serde"] }
 url = "2"
 directories = "6"
 rusqlite = { version = "0.41", features = ["bundled"] }

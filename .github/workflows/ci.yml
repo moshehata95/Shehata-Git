@@ -110,8 +110,15 @@ jobs:
       - name: Frontend production build
         run: pnpm --filter @shehata/desktop build
 
+      # The desktop build script copies the sidecars into the profile directory
+      # under the same names as the workspace's own CLI binaries. Building
+      # those binaries first keeps cargo from writing them while the build
+      # script replaces them, which macOS refused with "Operation not
+      # permitted".
       - name: Rust tests
-        run: cargo test --workspace
+        run: |
+          cargo build --workspace --exclude shehata-desktop
+          cargo test --workspace
 
       # Unsigned for now: distribution signing needs an Apple Developer
       # certificate. Users open the app once via right-click > Open.

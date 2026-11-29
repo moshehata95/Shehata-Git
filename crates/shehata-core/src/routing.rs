@@ -586,7 +586,6 @@ async fn install_audit_hooks(git: &GitRunner, repository: &RepositoryRecord) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use shehata_storage::RepositoryRecord;
     use tempfile::TempDir;
     use uuid::Uuid;
@@ -708,7 +707,7 @@ mod tests {
         let db_path = temp.path().join("db.sqlite");
         let db = Database::open_at(&db_path).unwrap();
         let account_id = queries::upsert_account(&db, "github.com", "alice", "valid").unwrap();
-        let now = Utc::now().to_rfc3339();
+        let now = shehata_storage::now_rfc3339();
         queries::insert_repository(
             &db,
             &RepositoryRecord {

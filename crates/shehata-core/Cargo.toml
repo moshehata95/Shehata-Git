@@ -18,7 +18,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
-chrono.workspace = true
 url.workspace = true
 directories.workspace = true
 secrecy.workspace = true
