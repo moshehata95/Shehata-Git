@@ -3,6 +3,25 @@
 This file records verified engineering milestones without machine-specific
 paths, account names, repository names, credentials, or private test data.
 
+## 2026-11-29 - v0.1.28 sign-in diagnostics and MCP projection
+
+Found in use: browser sign-in failed for several accounts with the same
+message while GitHub reported the device as connected. Running the app's exact
+`gh auth login` arguments with piped standard streams showed the GitHub CLI
+running non-interactively - it prints the one-time code and URL and never reads
+standard input - so the failure could only come after the device approval, from
+the account lookup or the token save. The app discarded the line that named it.
+The runner now keeps the last diagnostic line and the dialog shows it.
+
+An external review of the MCP surface was checked against the code. Two tools
+bypassed the documented projection: identity returned the commit email and
+doctor returned paths under the user profile. Both now return projections, with
+tests on the payloads.
+
+This machine no longer had the Visual C++ build tools, so the change was
+compiled, tested, and packaged by the existing GitHub Actions workflows rather
+than locally.
+
 ## 2026-08-06 - v0.1.23 recording work done outside the app
 
 Found by using the tool: a push to another repository from a terminal left
