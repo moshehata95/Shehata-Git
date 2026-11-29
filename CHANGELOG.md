@@ -4,6 +4,33 @@ All notable changes to Shehata Git are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.1.28 - 2026-11-29
+
+### Fixed
+
+- **A failed sign-in now says why.** GitHub can show "your device is now
+  connected" while the GitHub CLI still fails afterwards: once the browser
+  approves the device, `gh` resolves the account over the API and then saves
+  the token, and if either step fails it discards the token and exits. The app
+  threw away everything `gh` printed and reported only that the sign-in was
+  "cancelled or failed", for every account alike, leaving nothing to act on.
+  The last line the GitHub CLI reports is now kept, cleaned of terminal
+  styling, capped in length, redacted like every other message, and shown in
+  the sign-in dialog. The one-time code and the progress hints are never used
+  as the explanation.
+- **Browser sign-in waits as long as GitHub does.** The device code is valid
+  for fifteen minutes; the app gave up after ten, abandoning sign-ins the user
+  was still allowed to finish.
+- **The MCP server no longer hands an agent the commit email or local paths.**
+  The security model says MCP results carry no author email and no absolute
+  filesystem path, and the repository projection honoured that, but two tools
+  did not. `shehata_git_check_identity` returned the repository's commit email;
+  it now reports only whether one is set. `shehata_git_doctor` returned the
+  full system report, whose details and fields name the database, the
+  credential helper, and the install directory under the Windows user profile;
+  it now returns a projection with those locations removed. Tests assert on the
+  tool payloads themselves rather than only on the repository projection.
+
 ## 0.1.27 - 2026-08-10
 
 ### Fixed
