@@ -1,7 +1,7 @@
 //! Safe execution of the system `gh` binary.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use secrecy::SecretString;
@@ -15,7 +15,10 @@ use crate::models::GhAuthStatus;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(15);
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// GitHub's device code stays valid for fifteen minutes. Giving up earlier
+/// abandons a sign-in the user is still allowed to finish — picking the right
+/// account, a password manager, and two-factor approval all take time.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -41,6 +44,31 @@ pub enum GhLoginEvent {
     Started,
     WaitingForBrowser,
     Code { code: String },
+}
+
+/// The most recent diagnostic line the GitHub CLI printed.
+///
+/// Only curated events reach the UI while a sign-in runs, so a failure used to
+/// arrive as a bare exit code with nothing to act on. The last diagnostic line
+/// is kept to name the real cause - the device authorization can succeed on
+/// GitHub while `gh` still fails afterwards, for example when the call that
+/// resolves the account cannot reach the API. Error text is redacted at the
+/// application boundary like every other message.
+#[derive(Debug, Clone, Default)]
+struct LoginTail(Arc<Mutex<Option<String>>>);
+
+impl LoginTail {
+    fn record(&self, line: &str) {
+        if let Some(cleaned) = clean_diagnostic_line(line) {
+            if let Ok(mut slot) = self.0.lock() {
+                *slot = Some(cleaned);
+            }
+        }
+    }
+
+    fn take(&self) -> Option<String> {
+        self.0.lock().ok().and_then(|mut slot| slot.take())
+    }
 }
 
 #[derive(Debug, Error)]
@@ -314,8 +342,17 @@ impl GhRunner {
         let stderr = child.stderr.take().ok_or_else(|| {
             GhError::Spawn("could not capture GitHub CLI login diagnostics".to_string())
         })?;
-        let stdout_task = tokio::spawn(read_login_stream(stdout, Arc::clone(&on_event)));
-        let stderr_task = tokio::spawn(read_login_stream(stderr, Arc::clone(&on_event)));
+        let tail = LoginTail::default();
+        let stdout_task = tokio::spawn(read_login_stream(
+            stdout,
+            Arc::clone(&on_event),
+            tail.clone(),
+        ));
+        let stderr_task = tokio::spawn(read_login_stream(
+            stderr,
+            Arc::clone(&on_event),
+            tail.clone(),
+        ));
 
         tokio::pin!(cancel);
         let status = tokio::select! {
@@ -341,7 +378,9 @@ impl GhRunner {
         if !status.success() {
             return Err(GhError::Exit {
                 code: status.code().unwrap_or(-1),
-                message: "GitHub browser authorization was cancelled or failed".to_string(),
+                message: tail.take().unwrap_or_else(|| {
+                    "GitHub browser authorization was cancelled or failed".to_string()
+                }),
             });
         }
         Ok(())
@@ -401,16 +440,70 @@ impl GhRunner {
     }
 }
 
-async fn read_login_stream<R>(reader: R, on_event: Arc<dyn Fn(GhLoginEvent) + Send + Sync>)
-where
+async fn read_login_stream<R>(
+    reader: R,
+    on_event: Arc<dyn Fn(GhLoginEvent) + Send + Sync>,
+    tail: LoginTail,
+) where
     R: AsyncRead + Unpin,
 {
     let mut lines = BufReader::new(reader).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(code) = extract_device_code(&line) {
             on_event(GhLoginEvent::Code { code });
+            continue;
+        }
+        tail.record(&line);
+    }
+}
+
+/// Lines the GitHub CLI prints while the flow is going to plan. They say what
+/// the user should do next, so they would be a misleading explanation of a
+/// failure.
+const PROGRESS_LINES: [&str; 2] = ["Open this URL", "Press Enter"];
+
+/// How much of one GitHub CLI line may become an error message.
+const MAX_DIAGNOSTIC: usize = 200;
+
+/// Keep one short, readable line: terminal styling removed, GitHub's status
+/// marker dropped, never the one-time code or a progress hint, and capped so a
+/// runaway line cannot become the error message.
+fn clean_diagnostic_line(line: &str) -> Option<String> {
+    let mut cleaned = String::with_capacity(line.len());
+    let mut characters = line.chars();
+    while let Some(character) = characters.next() {
+        if character == '\u{1b}' {
+            // Drop an ANSI escape sequence instead of showing its bytes.
+            if characters.next() == Some('[') {
+                for byte in characters.by_ref() {
+                    if ('@'..='~').contains(&byte) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if !character.is_control() {
+            cleaned.push(character);
         }
     }
+
+    let cleaned = cleaned.trim();
+    let cleaned = ["! ", "X ", "\u{2713} ", "\u{2717} ", "- "]
+        .iter()
+        .find_map(|marker| cleaned.strip_prefix(marker))
+        .unwrap_or(cleaned)
+        .trim();
+
+    if cleaned.is_empty()
+        || extract_device_code(cleaned).is_some()
+        || PROGRESS_LINES
+            .iter()
+            .any(|progress| cleaned.starts_with(progress))
+    {
+        return None;
+    }
+    Some(cleaned.chars().take(MAX_DIAGNOSTIC).collect())
 }
 
 fn extract_device_code(line: &str) -> Option<String> {
@@ -498,6 +591,69 @@ mod tests {
         assert_eq!(extract_device_code("https://github.com/login/device"), None);
         assert_eq!(extract_device_code("token ghp_not-a-device-code"), None);
         assert_eq!(extract_device_code("abcd-1efg"), None);
+    }
+
+    #[test]
+    fn a_failure_line_becomes_the_reason_without_styling_or_markers() {
+        assert_eq!(
+            clean_diagnostic_line(
+                "\u{1b}[0;31mX\u{1b}[0m failed to authenticate via web browser: no connection"
+            )
+            .as_deref(),
+            Some("failed to authenticate via web browser: no connection")
+        );
+    }
+
+    #[test]
+    fn progress_lines_never_explain_a_failure() {
+        assert_eq!(
+            clean_diagnostic_line("! First copy your one-time code: ABCD-1EFG"),
+            None
+        );
+        assert_eq!(
+            clean_diagnostic_line(
+                "Open this URL to continue in your web browser: https://github.com/login/device"
+            ),
+            None
+        );
+        assert_eq!(clean_diagnostic_line("   "), None);
+    }
+
+    #[test]
+    fn one_runaway_line_cannot_become_the_whole_error() {
+        let long = "e".repeat(5_000);
+        assert_eq!(
+            clean_diagnostic_line(&long).unwrap().chars().count(),
+            MAX_DIAGNOSTIC
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[tokio::test]
+    async fn a_failed_login_reports_what_the_github_cli_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake_gh = dir.path().join("gh.cmd");
+        std::fs::write(
+            &fake_gh,
+            "@echo off\r\necho First copy your one-time code: TEST-1234\r\necho failed to authenticate via web browser: no connection 1>&2\r\nexit /b 1\r\n",
+        )
+        .unwrap();
+
+        let error = GhRunner::with_path(fake_gh)
+            .login_web(|_| {})
+            .await
+            .expect_err("a nonzero exit must fail the sign-in");
+
+        match error {
+            GhError::Exit { code, message } => {
+                assert_eq!(code, 1);
+                assert_eq!(
+                    message, "failed to authenticate via web browser: no connection",
+                    "the user must see what gh actually reported"
+                );
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
     }
 
     #[cfg(target_os = "windows")]
