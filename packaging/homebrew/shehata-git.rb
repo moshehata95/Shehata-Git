@@ -1,6 +1,6 @@
 cask "shehata-git" do
-  version "0.1.25"
-  sha256 "5554fb9af7453e2cf5075e650d34321f3c8c5a8b3f97cc38d34be0d6045cdc94"
+  version "0.1.28"
+  sha256 "dc05cf1efb03e31da38f1e59aa06746f98af83c721d97ee52f09b2a5932eb829"
 
   url "https://github.com/moshehata95/Shehata-Git/releases/download/v#{version}/Shehata.Git_#{version}_aarch64.dmg"
   name "Shehata Git"

@@ -151,8 +151,12 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          windows=$(awk '{print $1}' "../installers/Shehata.Git_${version}_x64-setup.exe.sha256")
-          macos=$(awk '{print $1}' "../installers/Shehata.Git_${version}_aarch64.dmg.sha256")
+          # Tauri names the installers after the product, "Shehata Git", with a
+          # space; GitHub turns it into a dot only when the release is
+          # uploaded. Read the version-independent copies, whose names have no
+          # space and whose bytes are the same.
+          windows=$(awk '{print $1}' "../installers/Shehata-Git-windows-x64-setup.exe.sha256")
+          macos=$(awk '{print $1}' "../installers/Shehata-Git-macos-apple-silicon.dmg.sha256")
           node scripts/make-packages.mjs "$version" "$windows" "$macos"
 
           if git diff --quiet; then

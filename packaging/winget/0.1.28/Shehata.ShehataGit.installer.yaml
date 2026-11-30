@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: Shehata.ShehataGit
+PackageVersion: 0.1.28
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - interactive
+  - silent
+UpgradeBehavior: install
+ReleaseDate: 2026-11-30
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/moshehata95/Shehata-Git/releases/download/v0.1.28/Shehata.Git_0.1.28_x64-setup.exe
+    InstallerSha256: E9E7DD913A00003075C33EF179E2766B41870F04D99BB419D132D7D7684E075F
+ManifestType: installer
+ManifestVersion: 1.6.0

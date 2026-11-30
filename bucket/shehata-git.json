@@ -1,12 +1,12 @@
 {
-  "version": "0.1.25",
+  "version": "0.1.28",
   "description": "Pin every local repository to one GitHub identity, so the wrong account — or a coding agent — never pushes for you.",
   "homepage": "https://github.com/moshehata95/Shehata-Git",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/moshehata95/Shehata-Git/releases/download/v0.1.25/Shehata.Git_0.1.25_x64-setup.exe#/setup.exe",
-      "hash": "855412c497f4ad2a46b5c746117884f5a614aaf3ed7103f5a37af8253c7b341b"
+      "url": "https://github.com/moshehata95/Shehata-Git/releases/download/v0.1.28/Shehata.Git_0.1.28_x64-setup.exe#/setup.exe",
+      "hash": "e9e7dd913a00003075c33ef179e2766b41870f04d99bb419d132d7d7684e075f"
     }
   },
   "innosetup": false,
